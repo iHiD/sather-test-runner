@@ -1,0 +1,19 @@
+class MAIN is
+   include MAZE;
+
+   walk(steps:INT) is
+      loop steps.times!;
+         move;
+      end;
+   end;
+
+   main is
+      walk(2);
+      turn_left;
+      if can_move then
+         MAZE::move;
+      end;
+      #OUT + "Finished\n";
+   end;
+
+end; -- class MAIN

@@ -1,0 +1,7 @@
+class MAIN is
+
+   main is
+      count:INT := "three";
+   end;
+
+end; -- class MAIN

@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+
+# Synopsis:
+# Build the program in a folder once, so bin/run-program.sh can run it any number of times.
+
+# Arguments:
+# $1: path to the folder that holds the program, with class MAIN in main.sa
+
+# Output:
+# Nothing if the program built. The built program is left in the folder as `program`.
+# If it didn't build, the compiler's output goes to stderr, and the exit code is not 0.
+
+# Example:
+# ./bin/build-program.sh path/to/program/folder/
+
+if [[ -z "${1:-}" ]]; then
+    echo "usage: ./bin/build-program.sh path/to/program/folder/" >&2
+    exit 1
+fi
+
+cd "$1" || exit 1
+
+export LC_ALL=C
+export SATHER_HOME="${SATHER_HOME:-/opt/sather}"
+
+rm -rf ./program ./program.code ./.build-output
+
+# A program's library may have a part written in C. sacomp doesn't compile
+# a C file it is given, so tcc compiles each one and sacomp links the result.
+objects=()
+for file in *.c; do
+    [[ -e "${file}" ]] || continue
+    tcc -g -c "${file}" -o "${file%.c}.o" || exit $?
+    objects+=("${file%.c}.o")
+done
+
+# The same runtime checking as bin/run.sh uses for a solution.
+# -debug_source puts each Sather statement on the C line with the statement's
+# own number and compiles the C with -g, so the program holds the line of
+# each call.
+# shellcheck disable=SC2035 # sacomp rejects --, and a program's file names don't start with -
+sacomp -chk -debug_source *.sa "${objects[@]}" -main MAIN -o program > .build-output 2>&1
+status=$?
+
+# sacomp can report failure through its output alone, so test for the
+# program. When it builds, the output is only the C compiler's warnings
+# about the Sather runtime.
+if [[ ! -x ./program ]]; then
+    cat .build-output >&2
+    (( status == 0 )) && status=1
+    exit "${status}"
+fi
+
+# The program needs neither the generated C nor the captured output.
+rm -rf ./program.code ./.build-output

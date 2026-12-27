@@ -1,0 +1,16 @@
+-- A small copy of a library, as the caller would write it into the folder.
+class MAZE is
+
+   move is
+      reply ::= INTEROP::exec("move", "");
+   end;
+
+   turn_left is
+      reply ::= INTEROP::exec("turn_left", "");
+   end;
+
+   can_move:BOOL is
+      return INTEROP::exec("can_move", "") = "true";
+   end;
+
+end; -- class MAZE
