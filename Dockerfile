@@ -7,7 +7,9 @@
 # isnormal and iszero, one fixes a parser bug that rejected
 # 'return bind(...)', one passes hypot, mod and remainder their
 # second argument and stops FLT's is_normal and is_zero calling
-# themselves, and one lets FMAP and FMULTIMAP copy an empty table.
+# themselves, one lets FMAP and FMULTIMAP copy an empty table, and one
+# adds -worlds_trace, which bin/build-program.sh uses to trace a program's
+# lines.
 # See patches/*.patch for the reasoning.
 # The Boehm collector comes from the Linux distribution: the gc4.14
 # tarball GNU shipped alongside Sather predates x86-64 entirely.

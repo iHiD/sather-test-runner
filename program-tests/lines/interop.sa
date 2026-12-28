@@ -1,0 +1,29 @@
+-- The interop layer. A library calls INTEROP::exec for each of its
+-- routines, and interop.c sends the call to the caller with the line of
+-- the student's code that made it.
+class INTEROP is
+
+   -- Sends a call and returns the reply's value.
+   -- arguments is each argument as text, made by arg.
+   exec(name, arguments:STR):STR is
+      return STR::create_from_c_string(C_INTEROP::interop_send(name, arguments));
+   end;
+
+   -- One argument of a call, as the text that goes down the pipe.
+   arg(argument:INT):STR is
+      return "\t" + argument.str;
+   end;
+
+   arg(argument:BOOL):STR is
+      return "\t" + argument.str;
+   end;
+
+   arg(argument:STR):STR is
+      return "\t" + argument;
+   end;
+
+end; -- class INTEROP
+
+external class C_INTEROP is
+   interop_send(name, arguments:STR):EXT_OB;
+end;

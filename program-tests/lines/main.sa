@@ -1,0 +1,34 @@
+class MAIN is
+   include MAZE;
+
+   double(n:INT):INT is
+      d ::= n * 2;
+      return d;
+   end;
+
+   walk(steps:INT) is
+      loop steps.times!;
+         move;
+      end;
+   end;
+
+   evens!(n:INT):INT is
+      i ::= 0;
+      loop while!(i < n);
+         yield i;
+         i := i + 2;
+      end;
+   end;
+
+   main is
+      move; move;
+      x ::= double(3);
+      walk(1);
+      s:STR := "a"; s := s + "b";
+      xs:ARRAY{INT} := |1, 2|;
+      total ::= 0;
+      loop total := total + evens!(3); end;
+      if x > 5 then turn_left; end;
+   end;
+
+end; -- class MAIN

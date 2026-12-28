@@ -43,6 +43,7 @@ The Dockerfile:
   - `libc-isnormal-iszero.patch` — the runtime no longer redefines `isnormal` and `iszero` over `<math.h>`'s own macros, which made `FLTD::is_normal` true for zero, infinity and NaN, and drew a warning in every generated C file;
   - `preprocess-config-freestanding.patch` — one flag so a modern C preprocessor does not corrupt the generated compiler configuration;
   - `return-bind.patch` — lets `return` and `yield` take a `bind(...)` expression, as the language manual allows; the parser's list of tokens that can start an expression had never been given `bind`, so `return bind(f(_))` failed with "'end' expected, but found 'bind'";
+  - `worlds-lines.patch` — adds `sacomp -worlds_trace <file>`, which puts a call to a line tracer before each statement of that file, for the Worlds projects (see "Run a program"); without the option, the generated C is unchanged;
 - deletes the 2005-vintage 32-bit objects the tarball ships, so the bootstrap builds from the shipped C sources;
 - uses the Linux distribution's Boehm collector (`libgc-dev`) — the `gc4.14` tarball GNU published alongside Sather predates x86-64 entirely;
 - runs the distribution's own library test suite, compiled with `-chk`, before the image is allowed to build.
@@ -120,7 +121,29 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+
+### The line tracer
+
+The build passes `sacomp` the option `-worlds_trace main.sa`, which `patches/worlds-lines.patch` adds.
+`sacomp` then puts a call to `worlds_line` before each statement of `main.sa`, and a call to `worlds_return` wherever one of its routines returns.
+Both calls pass the routine's frame.
+The frame points at each of the routine's arguments and named locals, and a table that `sacomp` writes gives each one's name, type and line.
+`bin/worlds_trace.c` defines the two functions, and the build compiles it with `tcc` and links it into the program.
+
+For each line of `main.sa` that runs, the tracer sends:
+
+- `@variable_changed` for each argument or local that the line before changed, with its value as Sather writes it (`5`, `true`, `'c'`, `"text"`, `void`), a list as `[1, 2]` and any other object as `POINT(x=1, y=2)`;
+- `@line_started` with the line, once for several statements on one line, and again after the line has called a routine of `main.sa`;
+- a routine's arguments on its first line, and a local once the line that declares it has run;
+- `@lines_stopped` after 10,000 lines, after which the program goes on untraced.
+
+A change made by a line that calls a routine, as in `x ::= double(3);`, comes after the routine's lines and names the calling line.
+An iter's arguments are sent again each time the loop calls it.
+The tracer writes each event to the calls pipe as soon as it has it, so the events stay in order with the calls that `interop.c` sends.
+
+If the C with the tracer's calls fails to build, and `sacomp` reported no error in the Sather code, the script builds the program again without the tracer.
+It then sends `@launched` again without `programs.executed_lines`, and leaves a file named `.worlds-untraced` in the folder, so that `bin/run-program.sh` does the same.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 
