@@ -1,4 +1,4 @@
-@launched	tests.results_per_test	tests.task_ids	programs.stdout	programs.executed_lines
+@launched	tests.results_per_test	tests.task_ids	programs.stdout	programs.executed_lines	programs.stdout_per_line
 @line_started	11
 @line_started	5
 @variable_changed	5	steps	2
@@ -16,3 +16,4 @@ can_move	13
 @line_started	14
 move	14
 @line_started	16
+@stdout_written	16	Finished\n
