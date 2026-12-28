@@ -121,7 +121,7 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout`, `programs.executed_lines` and `programs.stdout_per_line`, separated by tabs.
 
 ### The line tracer
 
@@ -146,6 +146,15 @@ If the C with the tracer's calls fails to build, and `sacomp` reported no error 
 It then sends `@launched` again without `programs.executed_lines`, and leaves a file named `.worlds-untraced` in the folder, so that `bin/run-program.sh` does the same.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
+
+### Output
+
+Sather compiles its whole library into the program, and everything that `FILE` and `OUT` write goes through C's `fwrite` and `fputc`.
+The build passes the C compiler `-Dfwrite=worlds_fwrite -Dfputc=worlds_fputc`, which sends those calls to `bin/worlds_stdout.c`.
+The build compiles that file on its own, so the renames don't apply to it.
+For each write to stdout, it sends `@stdout_written` on the calls pipe, with the line of `main.sa` that the tracer is on, in place of stdout.
+A line such as `#OUT + "moved " + n + "\n";` makes three writes, so it sends three events.
+Writes to other files go on to the C library.
 
 ## Benchmarking
 

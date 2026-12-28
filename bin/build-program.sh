@@ -9,6 +9,7 @@
 # Output:
 # Nothing if the program built. The built program is left in the folder as `program`.
 # The program sends each line of main.sa that it runs, and the variables each line changes, on the calls pipe.
+# It sends what it prints there too, in place of stdout.
 # If it didn't build, the compiler's output goes to stderr, and the exit code is not 0.
 
 # Example:
@@ -24,7 +25,7 @@ if [ -n "${INTEROP_CALLS:-}" ]; then
 else
     exec 9> /dev/null
 fi
-printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines\n' >&9
+printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines\tprograms.stdout_per_line\n' >&9
 
 bin_dir=$(cd "$(dirname "$0")" && pwd)
 cd "$1" || exit 1
@@ -45,8 +46,12 @@ done
 
 # The tracer is compiled on its own, so that flags meant for the program's C don't apply to it.
 tcc -g -c "${bin_dir}/worlds_trace.c" -o worlds_trace.o || exit $?
+tcc -g -c "${bin_dir}/worlds_stdout.c" -o worlds_stdout.o || exit $?
 trace_flags=(-worlds_trace main.sa)
-trace_objects=(worlds_trace.o)
+trace_objects=(worlds_trace.o worlds_stdout.o)
+# Everything the program prints goes through fwrite or fputc, which these
+# send to bin/worlds_stdout.c.
+trace_flags+=(-C_flag -Dfwrite=worlds_fwrite -C_flag -Dfputc=worlds_fputc)
 
 # The same runtime checking as bin/run.sh uses for a solution.
 # -debug_source puts each Sather statement on the C line with the statement's

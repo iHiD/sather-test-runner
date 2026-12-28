@@ -1,0 +1,12 @@
+class MAIN is
+
+   greet:STR is
+      return "hi";
+   end;
+
+   main is
+      #OUT + greet + "\n";
+      #OUT + 'c' + 5 + "\n";
+   end;
+
+end; -- class MAIN
