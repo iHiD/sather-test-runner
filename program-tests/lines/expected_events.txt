@@ -1,0 +1,43 @@
+@launched	tests.results_per_test	tests.task_ids	programs.stdout	programs.executed_lines
+@line_started	24
+program_started	0
+move	24
+move	24
+@line_started	25
+@line_started	5
+@variable_changed	5	n	3
+@variable_changed	5	d	6
+@line_started	6
+@variable_changed	25	x	6
+@line_started	26
+@line_started	10
+@variable_changed	10	steps	1
+@line_started	11
+move	11
+@line_started	10
+@line_started	27
+@variable_changed	27	s	"ab"
+@line_started	28
+@variable_changed	28	xs	[1, 2]
+@line_started	29
+@variable_changed	29	total	0
+@line_started	30
+@line_started	16
+@variable_changed	16	n	3
+@variable_changed	16	i	0
+@line_started	17
+@line_started	18
+@line_started	30
+@line_started	19
+@variable_changed	19	n	3
+@variable_changed	19	i	2
+@line_started	17
+@line_started	18
+@variable_changed	30	total	2
+@line_started	30
+@line_started	19
+@variable_changed	19	n	3
+@variable_changed	19	i	4
+@line_started	17
+@line_started	31
+turn_left	36
