@@ -36,8 +36,10 @@ run_program() {
     local program=$!
 
     # A program that never opens the pipes would leave these opens waiting, so they run in the background.
+    # The replies pipe is opened for reading too, so that its open doesn't wait for a program
+    # that sends many events before its first call.
     (
-        exec 3< "${work_dir}/calls" 4> "${work_dir}/replies"
+        exec 3< "${work_dir}/calls" 4<> "${work_dir}/replies"
         while IFS= read -r call <&3; do
             echo "${call}" >> "${work_dir}/received"
             case "${call}" in @*) continue ;; esac
@@ -51,8 +53,13 @@ run_program() {
 
     wait "${program}"
     program_exit_code=$?
-    kill "${caller}" 2> /dev/null
+    # The caller stops at the end of the calls pipe, once it has read everything the program sent.
     wait "${caller}" 2> /dev/null
+}
+
+# What the program sent, without the lines and variables, joined into one line.
+calls_sent() {
+    grep -v -e '^@line_started' -e '^@variable_changed' "${work_dir}/received" | tr '\n\t' ', '
 }
 
 check() {
@@ -77,13 +84,29 @@ check "maze: output" "$(cat "${work_dir}/output")" "Finished"
 
 echo "maze: a failed call stops the program"
 run_program 'error\tYou walked into a wall'
-check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout,program_started 0,move 6,"
+check "maze, failed call: calls" "$(calls_sent)" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines,program_started 0,move 6,"
 check "maze, failed call: exit code" "${program_exit_code}" 1
 
 echo "maze: a done reply ends the program"
 run_program 'done'
-check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout,program_started 0,move 6,"
+check "maze, done: calls" "$(calls_sent)" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines,program_started 0,move 6,"
 check "maze, done: exit code" "${program_exit_code}" 0
+
+echo "lines: comparing what the program sent to expected_events.txt"
+build_program program-tests/lines
+check "lines: build exit code" "${build_exit_code}" 0
+check "lines: build output" "$(cat "${work_dir}/build-output")" ""
+run_program 'ok\ttrue'
+diff "${work_dir}/received" program-tests/lines/expected_events.txt || exit_code=1
+check "lines: exit code" "${program_exit_code}" 0
+
+echo "line-limit: the tracer stops after 10,000 lines, and the program goes on"
+build_program program-tests/line-limit
+check "line-limit: build exit code" "${build_exit_code}" 0
+run_program 'ok'
+check "line-limit: lines" "$(grep -c '^@line_started' "${work_dir}/received")" 10000
+check "line-limit: last event" "$(tail -n 1 "${work_dir}/received" | tr '\t' ' ')" "@lines_stopped 6"
+check "line-limit: exit code" "${program_exit_code}" 0
 
 echo "does-not-compile: the compiler's error comes back from the build"
 build_program program-tests/does-not-compile

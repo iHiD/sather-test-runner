@@ -1,0 +1,158 @@
+Add -worlds_trace, which calls a line tracer from the student's file
+
+Exercism's Worlds projects step through a student's program line by
+line. 'sacomp -worlds_trace main.sa' makes every statement of main.sa
+start with a call to worlds_line(N, &FF), where N is the statement's
+line and FF is the routine's frame. Each routine of main.sa calls
+worlds_return(&FF) as it returns, after its return value has been
+worked out. The runner's bin/worlds_trace.c defines both functions and
+is linked into the program.
+
+CGEN::emit_code already calls announce_at before each statement, for
+the #line directives of -debug_source, so the call goes there. With
+-debug_source the generator writes no new line of its own, so the call
+sits on the C line of the statement and every #line stays true.
+Checks that the compiler adds (pre, post, invariant, initial) and
+comments get no call.
+
+The frame is the one that -reflect and -P_func already build: FF.func
+indexes sather_functions[], which names each argument and local with
+its type and line, and FF.args points at each of them. -worlds_trace
+turns on the same tables as -P_func, and leaves the backtrace printer
+(-debug) and the reflection module (-reflect) out.
+
+Without -worlds_trace the generated C is unchanged.
+
+--- a/Compiler/Back/cgen.sa
++++ b/Compiler/Back/cgen.sa
+@@ -33,6 +33,8 @@
+    attr func_tables:BOOL;	-- generate func tables
+    attr print_ob:BOOL;		-- generate PO() function
+    attr print_ob_g:BOOL;	-- generate POG() function
++   attr worlds_trace:STR;	-- -worlds_trace: the file whose statements
++				-- call the Worlds tracer, or void
+    attr force_routines:FSET{STR}; -- Routines to be generated no matter what
+    attr force_all:BOOL;		-- Force all generation
+    attr gen_c:BOOL;		-- If true, generate C files
+@@ -359,6 +361,11 @@
+       if comp_home[0]/='/' then comp_home:="../"+comp_home; end; 
+ 
+       sather_h+"#ifndef _SATHER_H_\n#define _SATHER_H_\n";
++      if ~void(worlds_trace) and func_tables then
++	 sather_h+"struct _func_frame;\n"
++	    +"void worlds_line(int,struct _func_frame *);\n"
++	    +"void worlds_return(struct _func_frame *);\n";
++      end;
+       if print_ob or print_ob_g then sather_h+"#define PRINT_PO\n"; end;
+       if (print_ob or print_ob_g) and func_tables then sather_h+"#define PRINT_BACKTRACE\n"; end;
+       if print_ob_g then sather_h+"#define PRINT_POG\n"; end;
+@@ -1954,6 +1961,7 @@
+    end;
+    
+    private emit_epilogue(f:AM_ROUT_DEF) is
++      if worlds_traced_routine then ndefer("worlds_return(&FF);"); end;
+       if ~void(current_am_rout_def.specul_prefetch) then
+ 	 ndefer("PREFETCH_SPECUL_WAIT("+emit_expr(current_am_rout_def.specul_prefetch)+");");
+       end;
+@@ -2888,11 +2896,40 @@
+       end;
+    end;
+ 
++   private worlds_traced(s:SFILE_ID):BOOL is
++      -- True if a statement at s calls the Worlds tracer.
++      return ~void(worlds_trace) and func_tables and s.line_num_in>0
++	 and s.file_in=worlds_trace;
++   end;
++
++   private worlds_traced_routine:BOOL is
++      -- True if the routine being generated tells the Worlds tracer
++      -- when it returns.
++      return ~current_am_rout_def.is_external
++	 and worlds_traced(current_am_rout_def.source);
++   end;
++
++   private worlds_line(arg:$AM_STMT) is
++      -- Call the Worlds tracer before a statement the student wrote.
++      -- Checks that the compiler adds are left out.
++      if ~worlds_traced(arg.source) then return; end;
++      typecase arg
++      when AM_PRE_STMT then return;
++      when AM_POST_STMT then return;
++      when AM_INVARIANT_STMT then return;
++      when AM_INITIAL_STMT then return;
++      when AM_COMMENT_STMT then return;
++      else
++      end;
++      ndefer("worlds_line("+arg.source.line_num_in+",&FF);");
++   end;
++
+    private emit_code(arg:$AM_STMT) is
+       -- emit code associated with sequence of $AM_STMTs
+       s1,s2:STR;
+       loop until!(void(arg));
+ 	 announce_at(arg.source);
++	 worlds_line(arg);
+ 	 typecase arg 
+ 	 when AM_ASSIGN_STMT then emit_am_assign_stmt(arg);
+ 	 when AM_IF_STMT then emit_am_if_stmt(arg);
+@@ -3512,15 +3549,31 @@
+       end;
+       if ~void(arg.val) then
+ 	 s1::=emit_expr(arg.val);
+-	 ndefer("return ".append(cast(current_sig.ret,arg.val.tp,s1,false),";"));
++	 worlds_return(cast(current_sig.ret,arg.val.tp,s1,false));
+       else
+ 	 assert void(current_sig.ret)
+ 	       or current_sig.is_iter;
+-	 ndefer("return;");
++	 worlds_return(void);
+       end;
+       if indent=1 then saw_outer_return:=true; end;
+    end;
+ 
++   private worlds_return(val:STR) is
++      -- Return val, or nothing if it is void. A traced routine tells
++      -- the Worlds tracer after val has been worked out, because working
++      -- it out may run more of the student's lines.
++      if ~worlds_traced_routine then
++	 if void(val) then ndefer("return;");
++	 else ndefer("return ".append(val,";"));
++	 end;
++      elsif void(val) then
++	 ndefer("{ worlds_return(&FF); return; }");
++      else
++	 ndefer("{ ".append(mang(current_sig.ret)," worlds_result=",val,
++		"; worlds_return(&FF); return worlds_result; }"));
++      end;
++   end;
++
+    callee_copy_out is
+       -- take care of inout/out args before the function returns
+       loop i::=1.upto!(current_am_rout_def.size-1);
+@@ -3569,10 +3622,9 @@
+       end;
+       callee_copy_out;
+       if ~void(arg.val) then 
+-	 ndefer("return ".append(
+-	       cast(current_sig.ret,arg.val.tp,emit_expr(arg.val),false),";"));
++	 worlds_return(cast(current_sig.ret,arg.val.tp,emit_expr(arg.val),false));
+       else 
+-	 ndefer("return;");
++	 worlds_return(void);
+       end;
+       ndefer("state".append(state_counter.str,":;"));	
+       state_counter:=state_counter+1;
+--- a/Compiler/Configuration/cs_options.sa
++++ b/Compiler/Configuration/cs_options.sa
+@@ -641,6 +641,11 @@
+ 	 insert_here(args_from_file(prog.home+"/System/Reflection/reflection.module"), "system defined reflection module");
+       when "-P_type" then cgen.type_tables:=true;
+       when "-P_func" then cgen.type_tables:=true;cgen.func_tables:=true;
++      when "-worlds_trace" then
++	 -- Statements in the named file call worlds_line, and its
++	 -- routines call worlds_return, both with their function frame.
++	 cgen.worlds_trace:=next_arg;
++	 cgen.type_tables:=true;cgen.func_tables:=true;
+       when "-C_flag" then cgen.c_flags:=cgen.c_flags.push(next_arg);
+       when "-mangle_debug" then
+ 	 prog.debug_mangle := true;

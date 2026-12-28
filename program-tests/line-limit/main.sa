@@ -1,0 +1,10 @@
+class MAIN is
+
+   main is
+      count ::= 0;
+      loop 6000.times!;
+         count := count + 1;
+      end;
+   end;
+
+end; -- class MAIN

@@ -8,6 +8,7 @@
 
 # Output:
 # Nothing if the program built. The built program is left in the folder as `program`.
+# The program sends each line of main.sa that it runs, and the variables each line changes, on the calls pipe.
 # If it didn't build, the compiler's output goes to stderr, and the exit code is not 0.
 
 # Example:
@@ -19,15 +20,19 @@ if [[ -z "${1:-}" ]]; then
 fi
 
 if [ -n "${INTEROP_CALLS:-}" ]; then
-    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\n' > "${INTEROP_CALLS}"
+    exec 9> "${INTEROP_CALLS}"
+else
+    exec 9> /dev/null
 fi
+printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines\n' >&9
 
+bin_dir=$(cd "$(dirname "$0")" && pwd)
 cd "$1" || exit 1
 
 export LC_ALL=C
 export SATHER_HOME="${SATHER_HOME:-/opt/sather}"
 
-rm -rf ./program ./program.code ./.build-output
+rm -rf ./program ./program.code ./.build-output ./.worlds-untraced
 
 # A program's library may have a part written in C. sacomp doesn't compile
 # a C file it is given, so tcc compiles each one and sacomp links the result.
@@ -38,13 +43,32 @@ for file in *.c; do
     objects+=("${file%.c}.o")
 done
 
+# The tracer is compiled on its own, so that flags meant for the program's C don't apply to it.
+tcc -g -c "${bin_dir}/worlds_trace.c" -o worlds_trace.o || exit $?
+trace_flags=(-worlds_trace main.sa)
+trace_objects=(worlds_trace.o)
+
 # The same runtime checking as bin/run.sh uses for a solution.
 # -debug_source puts each Sather statement on the C line with the statement's
 # own number and compiles the C with -g, so the program holds the line of
 # each call.
+# -worlds_trace, added by patches/worlds-lines.patch, puts a call to the
+# tracer before each statement of main.sa.
 # shellcheck disable=SC2035 # sacomp rejects --, and a program's file names don't start with -
-sacomp -chk -debug_source *.sa "${objects[@]}" -main MAIN -o program > .build-output 2>&1
+sacomp -chk -debug_source "${trace_flags[@]}" *.sa "${objects[@]}" "${trace_objects[@]}" -main MAIN -o program > .build-output 2>&1
 status=$?
+
+# A Sather error names its file, line and column. Without one, the C with
+# the tracer's calls in it failed to build, so the program is built without
+# them and runs untraced.
+if [[ ! -x ./program ]] && ! grep -q '^[^:]*\.sa:[0-9]*:[0-9]*:' .build-output; then
+    # shellcheck disable=SC2035
+    sacomp -chk -debug_source *.sa "${objects[@]}" -main MAIN -o program > .build-output 2>&1
+    status=$?
+    touch .worlds-untraced
+    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\n' >&9
+fi
+rm "${trace_objects[@]}"
 
 # sacomp can report failure through its output alone, so test for the
 # program. When it builds, the output is only the C compiler's warnings

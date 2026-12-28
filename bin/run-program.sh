@@ -23,9 +23,14 @@ fi
 
 # The program inherits this open end of the calls pipe, so a caller that reads
 # the pipe until it closes also reads the program's calls.
+# A program that bin/build-program.sh had to build without the tracer runs untraced.
 if [ -n "${INTEROP_CALLS:-}" ]; then
     exec 9> "${INTEROP_CALLS}"
-    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\n' >&9
+    if [ -e "$1/.worlds-untraced" ]; then
+        printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\n' >&9
+    else
+        printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines\n' >&9
+    fi
 fi
 
 cd "$1" || exit 1
