@@ -123,6 +123,15 @@ fi
 
 check "does-not-compile: events" "$(tail -n +2 "${work_dir}/build-events" | cut -f 1-5,7-13)" "$(printf '@error_raised\tcompile\t4\t\tString literals are not subtypes of INT.\tmain.sa\tstart_column\t20\tend_line\t4\tend_column\t26')"
 
+echo "does-not-compile: a program that wasn't built doesn't run"
+run_program 'ok'
+check "does-not-compile: exit code" "${program_exit_code}" 1
+if ! grep -q "Run bin/build-program.sh first" "${work_dir}/output"; then
+    echo "does-not-compile: the output doesn't say that the program wasn't built"
+    exit_code=1
+fi
+
+
 echo "syntax-error: the build sends the first syntax error"
 build_program program-tests/syntax-error
 check "syntax-error: build exit code" "${build_exit_code}" 1
@@ -138,13 +147,5 @@ echo "uncaught-raise: a raise that nothing catches sends its class and text"
 build_program program-tests/uncaught-raise
 run_program 'ok'
 check "uncaught-raise: events" "$(grep '^@error' "${work_dir}/received")" "$(printf '@error_raised\truntime\t4\tSTR\ttoo far: 2\n@error_frame_added\t4\tmain.sa\tcheck\n@error_frame_added\t9\tmain.sa\tmain')"
-
-echo "does-not-compile: a program that wasn't built doesn't run"
-run_program 'ok'
-check "does-not-compile: exit code" "${program_exit_code}" 1
-if ! grep -q "Run bin/build-program.sh first" "${work_dir}/output"; then
-    echo "does-not-compile: the output doesn't say that the program wasn't built"
-    exit_code=1
-fi
 
 exit "${exit_code}"
