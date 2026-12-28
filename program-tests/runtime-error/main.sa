@@ -1,0 +1,12 @@
+class MAIN is
+
+   pick(xs:ARRAY{INT}, i:INT):INT is
+      return xs[i];
+   end;
+
+   main is
+      xs:ARRAY{INT} := |1, 2, 3|;
+      #OUT + pick(xs, 5) + "\n";
+   end;
+
+end; -- class MAIN

@@ -44,6 +44,7 @@ The Dockerfile:
   - `preprocess-config-freestanding.patch` — one flag so a modern C preprocessor does not corrupt the generated compiler configuration;
   - `return-bind.patch` — lets `return` and `yield` take a `bind(...)` expression, as the language manual allows; the parser's list of tokens that can start an expression had never been given `bind`, so `return bind(f(_))` failed with "'end' expected, but found 'bind'";
   - `worlds-lines.patch` — adds `sacomp -worlds_trace <file>`, which puts a call to a line tracer before each statement of that file, for the Worlds projects (see "Run a program"); without the option, the generated C is unchanged;
+  - `worlds-runtime-errors.patch` — with `-worlds_trace`, a failed check and a raise that nothing catches each call the tracer before the program stops;
 - deletes the 2005-vintage 32-bit objects the tarball ships, so the bootstrap builds from the shipped C sources;
 - uses the Linux distribution's Boehm collector (`libgc-dev`) — the `gc4.14` tarball GNU published alongside Sather predates x86-64 entirely;
 - runs the distribution's own library test suite, compiled with `-chk`, before the image is allowed to build.
@@ -121,7 +122,7 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout`, `programs.executed_lines` and `programs.structured_errors`, separated by tabs.
 
 ### The line tracer
 
@@ -146,6 +147,24 @@ If the C with the tracer's calls fails to build, and `sacomp` reported no error 
 It then sends `@launched` again without `programs.executed_lines`, and leaves a file named `.worlds-untraced` in the folder, so that `bin/run-program.sh` does the same.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
+
+### Errors
+
+If the program doesn't build, `bin/build-program.sh` sends `@error_raised` on the calls pipe for each error that `sacomp` reported in `main.sa`, with its line, columns and the message without the routine's name.
+`sacomp` parses every file before it checks any, and stops at the first syntax error.
+So the script runs `sacomp -only_parse` on the files, and if that fails, it sends the one error with the kind `syntax`.
+Otherwise each error has the kind `compile`.
+`sacomp` counts a tab as reaching the next multiple of 8, and points at the end of a word or string, so `bin/send-compile-errors.awk` reads the line to find the columns where the word or string starts and ends.
+If no error names a line of `main.sa`, the script sends one error with the compiler's first line that mentions an error, and no line.
+
+At run time, `patches/worlds-runtime-errors.patch` makes `-worlds_trace` programs call `bin/worlds_errors.c` before they stop:
+
+- a failed check, such as an index out of bounds, a void access or a failed `assert`, sends its line and message;
+- a raise that nothing catches sends the line that raised it, the exception's class, and its text if it is a `STR`;
+- a crash, such as a stack overflow from deep recursion, sends the line that was running, from a signal handler on a stack of its own.
+
+After the error, one `@error_frame_added` names each routine of `main.sa` that was running and its line, innermost first, up to 50.
+The program then prints its own message to stderr and stops, as before.
 
 ## Benchmarking
 

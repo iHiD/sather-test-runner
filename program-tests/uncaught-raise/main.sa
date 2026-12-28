@@ -1,0 +1,12 @@
+class MAIN is
+
+   check(steps:INT) is
+      if steps > 1 then raise "too far: " + steps; end;
+   end;
+
+   main is
+      check(1);
+      check(2);
+   end;
+
+end; -- class MAIN

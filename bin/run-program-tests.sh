@@ -16,11 +16,12 @@ work_dir=$(mktemp -d)
 trap 'rm -rf "${work_dir}"' EXIT
 
 # Copies a program's folder to a place the build can write to, and builds it.
+# What the build sends on the calls pipe goes to build-events.
 # $1: program folder
 build_program() {
     rm -rf "${work_dir}/program"
     cp -r "$1" "${work_dir}/program"
-    bin/build-program.sh "${work_dir}/program" > "${work_dir}/build-output" 2>&1
+    INTEROP_CALLS="${work_dir}/build-events" bin/build-program.sh "${work_dir}/program" > "${work_dir}/build-output" 2>&1
     build_exit_code=$?
 }
 
@@ -84,12 +85,12 @@ check "maze: output" "$(cat "${work_dir}/output")" "Finished"
 
 echo "maze: a failed call stops the program"
 run_program 'error\tYou walked into a wall'
-check "maze, failed call: calls" "$(calls_sent)" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines,program_started 0,move 6,"
+check "maze, failed call: calls" "$(calls_sent)" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines programs.structured_errors,program_started 0,move 6,"
 check "maze, failed call: exit code" "${program_exit_code}" 1
 
 echo "maze: a done reply ends the program"
 run_program 'done'
-check "maze, done: calls" "$(calls_sent)" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines,program_started 0,move 6,"
+check "maze, done: calls" "$(calls_sent)" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines programs.structured_errors,program_started 0,move 6,"
 check "maze, done: exit code" "${program_exit_code}" 0
 
 echo "lines: comparing what the program sent to expected_events.txt"
@@ -119,6 +120,24 @@ if ! grep -q "^main.sa:4:" "${work_dir}/build-output"; then
     cat "${work_dir}/build-output"
     exit_code=1
 fi
+
+check "does-not-compile: events" "$(tail -n +2 "${work_dir}/build-events" | cut -f 1-5,7-13)" "$(printf '@error_raised\tcompile\t4\t\tString literals are not subtypes of INT.\tmain.sa\tstart_column\t20\tend_line\t4\tend_column\t26')"
+
+echo "syntax-error: the build sends the first syntax error"
+build_program program-tests/syntax-error
+check "syntax-error: build exit code" "${build_exit_code}" 1
+check "syntax-error: events" "$(tail -n +2 "${work_dir}/build-events" | cut -f 1-5,7-13)" "$(printf "@error_raised\tsyntax\t5\t\tsemicolon expected, but found 'if' (in list of statements)\tmain.sa\tstart_column\t7\tend_line\t5\tend_column\t8")"
+
+echo "runtime-error: a failed check sends its line and the lines that called it"
+build_program program-tests/runtime-error
+check "runtime-error: build exit code" "${build_exit_code}" 0
+run_program 'ok'
+check "runtime-error: events" "$(grep '^@error' "${work_dir}/received")" "$(printf '@error_raised\truntime\t4\t\tOut of bounds\n@error_frame_added\t4\tmain.sa\tpick\n@error_frame_added\t9\tmain.sa\tmain')"
+
+echo "uncaught-raise: a raise that nothing catches sends its class and text"
+build_program program-tests/uncaught-raise
+run_program 'ok'
+check "uncaught-raise: events" "$(grep '^@error' "${work_dir}/received")" "$(printf '@error_raised\truntime\t4\tSTR\ttoo far: 2\n@error_frame_added\t4\tmain.sa\tcheck\n@error_frame_added\t9\tmain.sa\tmain')"
 
 echo "does-not-compile: a program that wasn't built doesn't run"
 run_program 'ok'

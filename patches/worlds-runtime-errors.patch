@@ -1,0 +1,73 @@
+Let the Worlds tracer send run-time errors
+
+With -worlds_trace (patches/worlds-lines.patch), sather.h now defines
+WORLDS_RUNTIME_ERRORS, and two places tell the runner's
+bin/worlds_errors.c about an error before the program stops:
+
+- rt_fatal and rt_fatal_2 in System/Common/runtime.c, which every -chk
+  check calls, call worlds_fatal and worlds_fatal_2 with the file, line
+  and message. runtime.c includes sather.h, so the macro reaches it.
+- The handler that the generator writes into main for a raise that
+  nothing caught calls worlds_uncaught with the exception's class, and
+  its text if it is a STR.
+
+Both then print their message and abort as before. Without
+-worlds_trace the generated C and the runtime are unchanged.
+
+--- a/Compiler/Back/cgen.sa
++++ b/Compiler/Back/cgen.sa
+@@ -366,6 +366,10 @@
+ 	    +"void worlds_line(int,struct _func_frame *);\n"
+ 	    +"void worlds_return(struct _func_frame *);\n";
+       end;
++      if ~void(worlds_trace) and func_tables then
++	 sather_h+"#define WORLDS_RUNTIME_ERRORS\n"
++	    +"void worlds_uncaught(const char *,const char *);\n";
++      end;
+       if print_ob or print_ob_g then sather_h+"#define PRINT_PO\n"; end;
+       if (print_ob or print_ob_g) and func_tables then sather_h+"#define PRINT_BACKTRACE\n"; end;
+       if print_ob_g then sather_h+"#define PRINT_POG\n"; end;
+@@ -1437,6 +1441,11 @@
+ 	 ndefer("if(TAG(EXCEPTION)=="+tag_for(TP_BUILTIN::str) +") {");
+ 	 ndefer(" fprintf(stderr,\"Uncaught STR exception: %s\\n\",((STR)EXCEPTION)->arr_part);");
+ 	 ndefer("} else fprintf(stderr,\"Uncaught exception of type %s\\n\",gen_SYS_str_for_tp(TAG(EXCEPTION))->arr_part);");
++      end;
++      if ~void(worlds_trace) and func_tables then
++	 ndefer("if(TAG(EXCEPTION)=="+tag_for(TP_BUILTIN::str) +") "
++		+"worlds_uncaught(\"STR\",((STR)EXCEPTION)->arr_part);");
++	 ndefer("else worlds_uncaught(gen_SYS_str_for_tp(TAG(EXCEPTION))->arr_part,\"\");");
+       end;
+       if prog.psather then
+          ndefer("PSATHER_ABORT;");
+--- a/System/Common/runtime.c
++++ b/System/Common/runtime.c
+@@ -344,10 +344,19 @@
+ #endif
+ }
+ 
++#ifdef WORLDS_RUNTIME_ERRORS
++/* The Worlds tracer, linked into the program, sends the error as an event. */
++void worlds_fatal(char *file, int line, char *msg);
++void worlds_fatal_2(char *file, int line, char *msg, char *str);
++#endif
++
+ /* This isn't declared void so we won't get warnings when we
+  * "use" it's result in-line during arithmetic and bounds checks
+ */
+ int rt_fatal(char *file, int line, char *msg) {
++#ifdef WORLDS_RUNTIME_ERRORS
++  worlds_fatal(file,line,msg);
++#endif
+   fprintf(stderr,"%s:%d: Runtime error - %s\n",file,line,msg);
+   fflush(stderr);
+   start_gdb(1);
+@@ -357,6 +366,9 @@
+   abort();
+ }
+ int rt_fatal_2(char *file, int line, char *msg,char *str) {
++#ifdef WORLDS_RUNTIME_ERRORS
++  worlds_fatal_2(file,line,msg,str);
++#endif
+   fprintf(stderr,"%s:%d: Runtime error - %s, %s\n",file,line,msg,str);
+   fflush(stderr);
+   start_gdb(1);

@@ -9,7 +9,8 @@
 # Output:
 # Nothing if the program built. The built program is left in the folder as `program`.
 # The program sends each line of main.sa that it runs, and the variables each line changes, on the calls pipe.
-# If it didn't build, the compiler's output goes to stderr, and the exit code is not 0.
+# If it didn't build, the compiler's output goes to stderr, each error goes on the calls pipe as @error_raised,
+# and the exit code is not 0.
 
 # Example:
 # ./bin/build-program.sh path/to/program/folder/
@@ -24,7 +25,7 @@ if [ -n "${INTEROP_CALLS:-}" ]; then
 else
     exec 9> /dev/null
 fi
-printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines\n' >&9
+printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines\tprograms.structured_errors\n' >&9
 
 bin_dir=$(cd "$(dirname "$0")" && pwd)
 cd "$1" || exit 1
@@ -45,8 +46,9 @@ done
 
 # The tracer is compiled on its own, so that flags meant for the program's C don't apply to it.
 tcc -g -c "${bin_dir}/worlds_trace.c" -o worlds_trace.o || exit $?
+tcc -g -c "${bin_dir}/worlds_errors.c" -o worlds_errors.o || exit $?
 trace_flags=(-worlds_trace main.sa)
-trace_objects=(worlds_trace.o)
+trace_objects=(worlds_trace.o worlds_errors.o)
 
 # The same runtime checking as bin/run.sh uses for a solution.
 # -debug_source puts each Sather statement on the C line with the statement's
@@ -73,8 +75,14 @@ rm "${trace_objects[@]}"
 # sacomp can report failure through its output alone, so test for the
 # program. When it builds, the output is only the C compiler's warnings
 # about the Sather runtime.
+# sacomp parses every file before it checks any, and stops at the first
+# syntax error, so if parsing alone fails, the error is a syntax error.
 if [[ ! -x ./program ]]; then
     cat .build-output >&2
+    kind=compile
+    # shellcheck disable=SC2035
+    sacomp -only_parse *.sa > /dev/null 2>&1 || kind=syntax
+    awk -v kind="${kind}" -f "${bin_dir}/send-compile-errors.awk" main.sa .build-output >&9
     (( status == 0 )) && status=1
     exit "${status}"
 fi

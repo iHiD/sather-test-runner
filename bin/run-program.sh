@@ -29,7 +29,7 @@ if [ -n "${INTEROP_CALLS:-}" ]; then
     if [ -e "$1/.worlds-untraced" ]; then
         printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\n' >&9
     else
-        printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines\n' >&9
+        printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines\tprograms.structured_errors\n' >&9
     fi
 fi
 

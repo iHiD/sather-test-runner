@@ -50,6 +50,9 @@ int worlds_depth;
 const char *worlds_student_file = "main.sa";
 
 static int frames_size;
+
+// In bin/worlds_errors.c.
+void worlds_catch_crashes(void);
 static int pipe_fd = -1;
 static int pipe_tried;
 static int lines_sent;
@@ -417,6 +420,8 @@ static void push(int line, struct _func_frame *ff)
       worlds_frames[worlds_depth - 1].resumed = 1;
    }
 
+   if (!frames_size)
+      worlds_catch_crashes();
    if (worlds_depth == frames_size) {
       frames_size = frames_size * 2 + 16;
       worlds_frames = realloc(worlds_frames, (size_t)frames_size * sizeof *worlds_frames);

@@ -1,0 +1,10 @@
+class MAIN is
+
+   main is
+      x ::= 1
+      if x = 1 then
+         #OUT + "one\n";
+      end;
+   end;
+
+end; -- class MAIN
