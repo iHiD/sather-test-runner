@@ -122,7 +122,7 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout`, `programs.executed_lines` and `programs.structured_errors`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout`, `programs.executed_lines`, `programs.structured_errors` and `programs.stdout_per_line`, separated by tabs.
 
 ### The line tracer
 
@@ -165,6 +165,15 @@ At run time, `patches/worlds-runtime-errors.patch` makes `-worlds_trace` program
 
 After the error, one `@error_frame_added` names each routine of `main.sa` that was running and its line, innermost first, up to 50.
 The program then prints its own message to stderr and stops, as before.
+
+### Output
+
+Sather compiles its whole library into the program, and everything that `FILE` and `OUT` write goes through C's `fwrite` and `fputc`.
+The build passes the C compiler `-Dfwrite=worlds_fwrite -Dfputc=worlds_fputc`, which sends those calls to `bin/worlds_stdout.c`.
+The build compiles that file on its own, so the renames don't apply to it.
+For each write to stdout, it sends `@stdout_written` on the calls pipe, with the line of `main.sa` that the tracer is on, in place of stdout.
+A line such as `#OUT + "moved " + n + "\n";` makes three writes, so it sends three events.
+Writes to other files go on to the C library.
 
 ## Benchmarking
 

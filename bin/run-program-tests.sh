@@ -81,16 +81,17 @@ echo "maze: comparing the calls to expected_calls.txt"
 run_program 'ok\ttrue'
 diff "${work_dir}/received" program-tests/maze/expected_calls.txt || exit_code=1
 check "maze: exit code" "${program_exit_code}" 0
-check "maze: output" "$(cat "${work_dir}/output")" "Finished"
+# The program sends what it prints on the calls pipe, in place of stdout.
+check "maze: output" "$(cat "${work_dir}/output")" ""
 
 echo "maze: a failed call stops the program"
 run_program 'error\tYou walked into a wall'
-check "maze, failed call: calls" "$(calls_sent)" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines programs.structured_errors,program_started 0,move 6,"
+check "maze, failed call: calls" "$(calls_sent)" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines programs.structured_errors programs.stdout_per_line,program_started 0,move 6,"
 check "maze, failed call: exit code" "${program_exit_code}" 1
 
 echo "maze: a done reply ends the program"
 run_program 'done'
-check "maze, done: calls" "$(calls_sent)" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines programs.structured_errors,program_started 0,move 6,"
+check "maze, done: calls" "$(calls_sent)" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines programs.structured_errors programs.stdout_per_line,program_started 0,move 6,"
 check "maze, done: exit code" "${program_exit_code}" 0
 
 echo "lines: comparing what the program sent to expected_events.txt"
@@ -108,6 +109,12 @@ run_program 'ok'
 check "line-limit: lines" "$(grep -c '^@line_started' "${work_dir}/received")" 10000
 check "line-limit: last event" "$(tail -n 1 "${work_dir}/received" | tr '\t' ' ')" "@lines_stopped 6"
 check "line-limit: exit code" "${program_exit_code}" 0
+
+echo "prints: each print names its line, also after a call has returned into it"
+build_program program-tests/prints
+run_program 'ok'
+check "prints: events" "$(grep '^@stdout_written' "${work_dir}/received")" "$(printf '@stdout_written\t8\thi\n@stdout_written\t8\t\\n\n@stdout_written\t9\tc\n@stdout_written\t9\t5\n@stdout_written\t9\t\\n')"
+check "prints: output" "$(cat "${work_dir}/output")" ""
 
 echo "does-not-compile: the compiler's error comes back from the build"
 build_program program-tests/does-not-compile
